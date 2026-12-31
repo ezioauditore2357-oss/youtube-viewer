@@ -1,0 +1,1925 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YT Deck — Custom YouTube Player</title>
+  <style>
+    /* =========================================
+       Design Tokens & Base Theme (Dark Glass)
+       ========================================= */
+    :root {
+      --bg-base: #070a0f;
+      --bg-elev: rgba(16, 22, 32, 0.72);
+      --bg-elev-solid: #101620;
+      --bg-hover: rgba(255, 255, 255, 0.08);
+      --border: rgba(255, 255, 255, 0.1);
+      --border-strong: rgba(255, 255, 255, 0.18);
+
+      --text-primary: #eef3f8;
+      --text-secondary: #9aa7b8;
+      --text-muted: #647285;
+
+      /* Subtle green / cyan / purple accents */
+      --accent-cyan: #22d3ee;
+      --accent-green: #34d399;
+      --accent-purple: #a78bfa;
+      --accent-danger: #f87171;
+      --accent-warn: #fbbf24;
+
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 18px;
+      --shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+      --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      min-height: 100%;
+      background-color: var(--bg-base);
+      background-image:
+        radial-gradient(900px 500px at 10% -5%, rgba(34, 211, 238, 0.09), transparent 60%),
+        radial-gradient(800px 500px at 90% 5%, rgba(167, 139, 250, 0.09), transparent 60%),
+        radial-gradient(700px 450px at 50% 100%, rgba(52, 211, 153, 0.06), transparent 65%);
+      color: var(--text-primary);
+      font-family: var(--font);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input, textarea {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    /* =========================================
+       Layout Container
+       ========================================= */
+    .app-shell {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 20px 18px 48px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .glass {
+      background: var(--bg-elev);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow);
+    }
+
+    /* Header & URL Loader */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: -0.02em;
+      margin-right: 4px;
+      white-space: nowrap;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, var(--accent-green), var(--accent-cyan), var(--accent-purple));
+      box-shadow: 0 0 12px rgba(34, 211, 238, 0.65);
+    }
+
+    .url-form {
+      flex: 1;
+      min-width: 240px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .input {
+      width: 100%;
+      background: rgba(6, 10, 16, 0.7);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 9px 12px;
+      font-size: 0.9rem;
+      color: var(--text-primary);
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .input:focus {
+      border-color: var(--accent-cyan);
+      box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.14);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 13px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-primary);
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.18s, border-color 0.18s, transform 0.1s;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .btn:hover {
+      background: var(--bg-hover);
+      border-color: var(--border-strong);
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.24), rgba(167, 139, 250, 0.24));
+      border-color: rgba(34, 211, 238, 0.45);
+    }
+
+    .btn-primary:hover {
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.34), rgba(167, 139, 250, 0.34));
+      border-color: rgba(34, 211, 238, 0.7);
+    }
+
+    .btn-green {
+      background: rgba(52, 211, 153, 0.14);
+      border-color: rgba(52, 211, 153, 0.4);
+      color: #a7f3d0;
+    }
+
+    .btn-green.active, .btn-green:hover {
+      background: rgba(52, 211, 153, 0.25);
+      border-color: var(--accent-green);
+    }
+
+    .btn-purple {
+      background: rgba(167, 139, 250, 0.14);
+      border-color: rgba(167, 139, 250, 0.4);
+      color: #ddd6fe;
+    }
+
+    .btn-purple.active, .btn-purple:hover {
+      background: rgba(167, 139, 250, 0.26);
+      border-color: var(--accent-purple);
+    }
+
+    .btn-danger {
+      background: rgba(248, 113, 113, 0.12);
+      border-color: rgba(248, 113, 113, 0.35);
+      color: #fecaca;
+    }
+
+    .btn-danger:hover {
+      background: rgba(248, 113, 113, 0.24);
+      border-color: var(--accent-danger);
+    }
+
+    .btn-sm {
+      padding: 6px 10px;
+      font-size: 0.79rem;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Status / Notice Banner */
+    .notice {
+      display: none;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      font-size: 0.85rem;
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      background: rgba(251, 191, 36, 0.08);
+      color: #fde68a;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .notice.show {
+      display: flex;
+    }
+
+    .notice.error {
+      border-color: rgba(248, 113, 113, 0.4);
+      background: rgba(248, 113, 113, 0.1);
+      color: #fecaca;
+    }
+
+    .notice.info {
+      border-color: rgba(34, 211, 238, 0.35);
+      background: rgba(34, 211, 238, 0.08);
+      color: #a5f3fc;
+    }
+
+    /* =========================================
+       Player Stage & Zero-Obstruction Fullscreen
+       ========================================= */
+    .player-wrapper {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+    }
+
+    .player-wrapper iframe,
+    #yt-player {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+    }
+
+    /* Hover sensor & slide-up drawer ONLY active in fullscreen */
+    .fs-hover-zone {
+      display: none;
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 28px;
+      z-index: 40;
+      background: transparent;
+    }
+
+    .fs-panel {
+      display: none;
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 50;
+      padding: 14px 20px 18px;
+      background: linear-gradient(to top, rgba(6, 9, 14, 0.94) 0%, rgba(6, 9, 14, 0.78) 65%, transparent 100%);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      transform: translateY(105%);
+      opacity: 0;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+      pointer-events: none;
+    }
+
+    .player-wrapper:fullscreen,
+    .player-wrapper:-webkit-full-screen {
+      width: 100vw;
+      height: 100vh;
+      max-width: none;
+      aspect-ratio: auto;
+      border-radius: 0;
+      border: none;
+    }
+
+    .player-wrapper:fullscreen .fs-hover-zone,
+    .player-wrapper:-webkit-full-screen .fs-hover-zone {
+      display: block;
+    }
+
+    .player-wrapper:fullscreen .fs-panel,
+    .player-wrapper:-webkit-full-screen .fs-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Reveal panel ONLY when pointer hovers bottom sensor or panel itself */
+    .player-wrapper:fullscreen .fs-panel.visible,
+    .player-wrapper:-webkit-full-screen .fs-panel.visible {
+      transform: translateY(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* Timeline / Scrub Bar (used in main deck & fullscreen panel) */
+    .timeline-wrap {
+      position: relative;
+      width: 100%;
+      height: 20px;
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .timeline-track {
+      position: relative;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: visible;
+      transition: height 0.15s;
+    }
+
+    .timeline-wrap:hover .timeline-track {
+      height: 8px;
+    }
+
+    .timeline-progress {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent-green), var(--accent-cyan));
+      pointer-events: none;
+    }
+
+    .timeline-ab-range {
+      position: absolute;
+      top: -2px;
+      bottom: -2px;
+      background: rgba(167, 139, 250, 0.35);
+      border-left: 2px solid var(--accent-purple);
+      border-right: 2px solid var(--accent-purple);
+      border-radius: 3px;
+      pointer-events: none;
+      display: none;
+    }
+
+    .timeline-marker {
+      position: absolute;
+      top: 50%;
+      width: 8px;
+      height: 14px;
+      transform: translate(-50%, -50%);
+      border-radius: 3px;
+      background: var(--accent-cyan);
+      box-shadow: 0 0 8px rgba(34, 211, 238, 0.7);
+      cursor: pointer;
+      z-index: 3;
+      transition: transform 0.15s;
+    }
+
+    .timeline-marker:hover {
+      transform: translate(-50%, -50%) scale(1.25);
+    }
+
+    .timeline-marker-tooltip {
+      position: absolute;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(10, 14, 22, 0.95);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      padding: 3px 7px;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s;
+    }
+
+    .timeline-marker:hover .timeline-marker-tooltip {
+      opacity: 1;
+    }
+
+    .fs-controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .fs-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .fs-chapters-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: thin;
+    }
+
+    .time-readout {
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    /* =========================================
+       Main Deck Control Panels
+       ========================================= */
+    .deck-card {
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .transport-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    @media (max-width: 860px) {
+      .grid-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .section-title {
+      font-size: 0.92rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pill {
+      font-size: 0.72rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-secondary);
+      font-family: var(--mono);
+    }
+
+    .pill.active {
+      background: rgba(167, 139, 250, 0.22);
+      color: #ddd6fe;
+      border: 1px solid rgba(167, 139, 250, 0.45);
+    }
+
+    .skip-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .skip-chip {
+      font-family: var(--mono);
+      font-size: 0.82rem;
+    }
+
+    /* A-B Loop Controls */
+    .ab-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ab-input-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(6, 10, 16, 0.65);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 4px 8px;
+    }
+
+    .ab-input-group label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--accent-purple);
+    }
+
+    .ab-input-group input {
+      width: 72px;
+      background: transparent;
+      border: none;
+      outline: none;
+      font-family: var(--mono);
+      font-size: 0.83rem;
+      color: var(--text-primary);
+    }
+
+    .inline-feedback {
+      font-size: 0.8rem;
+      color: var(--accent-warn);
+      min-height: 18px;
+    }
+
+    /* Chapter / Section Markers */
+    .marker-add-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .marker-add-row input {
+      flex: 1;
+      min-width: 160px;
+    }
+
+    .marker-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 220px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .marker-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .marker-item:hover {
+      background: rgba(255, 255, 255, 0.07);
+      border-color: rgba(34, 211, 238, 0.35);
+    }
+
+    .marker-jump {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1;
+      background: transparent;
+      border: none;
+      text-align: left;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .marker-time {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--accent-cyan);
+      background: rgba(34, 211, 238, 0.12);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+
+    .marker-name {
+      font-size: 0.86rem;
+      color: var(--text-primary);
+    }
+
+    /* =========================================
+       Modals (Shortcuts, Intervals, Info)
+       ========================================= */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(3, 5, 9, 0.76);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 200;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 660px;
+      max-height: 85vh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-elev-solid);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+      overflow: hidden;
+    }
+
+    .modal-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .modal-title {
+      font-size: 1rem;
+      font-weight: 600;
+    }
+
+    .modal-body {
+      padding: 16px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .modal-footer {
+      padding: 12px 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .list-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+    }
+
+    .key-badge {
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border-strong);
+      color: var(--accent-cyan);
+      min-width: 72px;
+      text-align: center;
+    }
+
+    .key-badge.listening {
+      border-color: var(--accent-green);
+      color: var(--accent-green);
+      box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.2);
+    }
+
+    .muted {
+      color: var(--text-secondary);
+      font-size: 0.83rem;
+    }
+
+    .subtle-note {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top URL Loader & Global Settings -->
+    <header class="glass topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>YT Deck</span>
+      </div>
+
+      <form class="url-form" id="urlForm" autocomplete="off">
+        <input
+          id="urlInput"
+          class="input"
+          type="text"
+          placeholder="Paste YouTube URL (watch?v=, youtu.be/, shorts/, embed/) or 11-char ID"
+          aria-label="YouTube URL or Video ID"
+        />
+        <button type="submit" class="btn btn-primary" id="loadBtn">Load</button>
+      </form>
+
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-sm" id="ccToggleBtn" title="Toggle captions preference (reloads player state)">
+          CC: <span id="ccStatus">ON</span>
+        </button>
+        <button type="button" class="btn btn-sm" id="shortcutsBtn">Shortcuts</button>
+        <button type="button" class="btn btn-sm" id="infoBtn" title="Resolution & Caption info">Info</button>
+      </div>
+    </header>
+
+    <!-- Non-intrusive Status / Error Banner -->
+    <div id="statusBanner" class="notice" role="status" aria-live="polite">
+      <span id="statusText"></span>
+      <button type="button" class="btn btn-sm" id="dismissBannerBtn">Dismiss</button>
+    </div>
+
+    <!-- Outer Fullscreen Container -->
+    <div class="player-wrapper" id="playerContainer">
+      <div id="yt-player"></div>
+
+      <!-- Invisible bottom-edge hover sensor (Fullscreen only) -->
+      <div class="fs-hover-zone" id="fsHoverZone"></div>
+
+      <!-- Slide-up Translucent Panel (Fullscreen only, zero obstruction when hidden) -->
+      <div class="fs-panel" id="fsPanel">
+        <!-- Fullscreen Timeline with A-B highlight & chapter markers -->
+        <div class="timeline-wrap" id="fsTimeline" title="Click to seek">
+          <div class="timeline-track">
+            <div class="timeline-ab-range" id="fsAbRange"></div>
+            <div class="timeline-progress" id="fsProgress"></div>
+            <div id="fsMarkersLayer"></div>
+          </div>
+        </div>
+
+        <!-- Fullscreen Controls Row -->
+        <div class="fs-controls-row">
+          <div class="fs-group">
+            <button type="button" class="btn btn-sm btn-primary" id="fsPlayBtn">Play</button>
+            <span class="time-readout" id="fsTimeReadout">0:00 / 0:00</span>
+            <div class="fs-group" id="fsSkipButtons"></div>
+          </div>
+          <div class="fs-group">
+            <button type="button" class="btn btn-sm btn-purple" id="fsSetABtn">Set A</button>
+            <button type="button" class="btn btn-sm btn-purple" id="fsSetBBtn">Set B</button>
+            <button type="button" class="btn btn-sm btn-green" id="fsToggleLoopBtn">Loop: OFF</button>
+            <button type="button" class="btn btn-sm" id="fsExitBtn">Exit Fullscreen</button>
+          </div>
+        </div>
+
+        <!-- Fullscreen Quick Chapter Jump Row -->
+        <div class="fs-chapters-row" id="fsChaptersRow"></div>
+      </div>
+    </div>
+
+    <!-- Main Workspace Transport & Timeline -->
+    <section class="glass deck-card">
+      <div class="timeline-wrap" id="mainTimeline" title="Click to seek">
+        <div class="timeline-track">
+          <div class="timeline-ab-range" id="mainAbRange"></div>
+          <div class="timeline-progress" id="mainProgress"></div>
+          <div id="mainMarkersLayer"></div>
+        </div>
+      </div>
+
+      <div class="transport-row">
+        <div class="fs-group">
+          <button type="button" class="btn btn-primary" id="playPauseBtn">Play</button>
+          <span class="time-readout" id="timeReadout">0:00 / 0:00</span>
+          <button type="button" class="btn btn-sm" id="muteBtn">Mute</button>
+        </div>
+        <div class="fs-group">
+          <span class="subtle-note">
+            Resolution &amp; caption track selection live in the native YouTube gear icon.
+          </span>
+          <button type="button" class="btn btn-sm btn-green" id="fullscreenBtn">Fullscreen</button>
+        </div>
+      </div>
+
+      <!-- Customizable Skip / Interval Buttons -->
+      <div class="section-header" style="margin-top: 2px;">
+        <div class="section-title">
+          Custom Skip Intervals
+          <span class="pill" id="intervalCountPill">7 buttons</span>
+        </div>
+        <button type="button" class="btn btn-sm" id="editIntervalsBtn">Edit Intervals</button>
+      </div>
+      <div class="skip-grid" id="mainSkipButtons"></div>
+    </section>
+
+    <!-- Bottom 2-Column Workspace: A-B Looping & Section Markers -->
+    <div class="grid-2">
+      <!-- A-B Section Looping -->
+      <section class="glass deck-card">
+        <div class="section-header">
+          <div class="section-title">
+            A–B Section Loop
+            <span class="pill" id="loopStatusPill">OFF</span>
+          </div>
+          <button type="button" class="btn btn-sm" id="clearAbBtn">Clear A–B</button>
+        </div>
+
+        <div class="ab-row">
+          <button type="button" class="btn btn-sm btn-purple" id="setABtn">Set A (Current)</button>
+          <div class="ab-input-group">
+            <label for="inputA">A</label>
+            <input id="inputA" type="text" placeholder="0:00" aria-label="Loop start time A" />
+          </div>
+
+          <button type="button" class="btn btn-sm btn-purple" id="setBBtn">Set B (Current)</button>
+          <div class="ab-input-group">
+            <label for="inputB">B</label>
+            <input id="inputB" type="text" placeholder="0:10" aria-label="Loop end time B" />
+          </div>
+        </div>
+
+        <div class="ab-row">
+          <button type="button" class="btn btn-green" id="toggleLoopBtn">Enable A–B Loop</button>
+          <span class="muted" id="abSummary">Set A and B points to loop a section continuously.</span>
+        </div>
+        <div class="inline-feedback" id="abFeedback"></div>
+      </section>
+
+      <!-- Per-Video Section / Chapter Markers -->
+      <section class="glass deck-card">
+        <div class="section-header">
+          <div class="section-title">
+            Section Markers
+            <span class="pill" id="markerCountPill">0</span>
+          </div>
+          <div class="fs-group">
+            <button type="button" class="btn btn-sm" id="exportMarkersBtn">Export</button>
+            <button type="button" class="btn btn-sm" id="importMarkersBtn">Import</button>
+            <button type="button" class="btn btn-sm btn-danger" id="clearMarkersBtn">Clear</button>
+          </div>
+        </div>
+
+        <form class="marker-add-row" id="markerForm" autocomplete="off">
+          <input id="markerNameInput" class="input" type="text" placeholder="Marker name (e.g., Intro, Chorus, Part 2)" />
+          <button type="submit" class="btn btn-primary btn-sm">+ Mark Current</button>
+        </form>
+
+        <div class="marker-list" id="markerList"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- =========================================
+       Modal: Editable Keyboard Shortcuts
+       ========================================= -->
+  <div class="modal-backdrop" id="shortcutsModal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-labelledby="shortcutsModalTitle">
+      <div class="modal-header">
+        <h2 class="modal-title" id="shortcutsModalTitle">Keyboard Shortcuts</h2>
+        <button type="button" class="btn btn-sm" data-close-modal="shortcutsModal">Close</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">
+          Click <strong>Rebind</strong> and press any key to assign it. Press <strong>Escape</strong> to cancel. Shortcuts are ignored while typing inside text fields and stay completely invisible in fullscreen mode.
+        </p>
+        <div class="inline-feedback" id="shortcutConflictMsg"></div>
+        <div id="shortcutsList" style="display:flex; flex-direction:column; gap:8px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm" id="resetShortcutsBtn">Reset to Defaults</button>
+        <button type="button" class="btn btn-sm btn-primary" data-close-modal="shortcutsModal">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================
+       Modal: Edit Custom Skip Intervals
+       ========================================= -->
+  <div class="modal-backdrop" id="intervalsModal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-labelledby="intervalsModalTitle">
+      <div class="modal-header">
+        <h2 class="modal-title" id="intervalsModalTitle">Customize Skip Intervals</h2>
+        <button type="button" class="btn btn-sm" data-close-modal="intervalsModal">Close</button>
+      </div>
+      <div class="modal-body">
+        <form id="addIntervalForm" class="ab-row" autocomplete="off">
+          <input id="newIntervalLabel" class="input" style="max-width:140px;" type="text" placeholder="Label (e.g. -3s)" required />
+          <input id="newIntervalSec" class="input" style="max-width:140px;" type="number" step="0.5" placeholder="Seconds (e.g. -3)" required />
+          <button type="submit" class="btn btn-primary btn-sm">+ Add Interval</button>
+        </form>
+        <div id="intervalsEditorList" style="display:flex; flex-direction:column; gap:8px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-sm" id="resetIntervalsBtn">Reset Defaults</button>
+        <button type="button" class="btn btn-sm btn-primary" data-close-modal="intervalsModal">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================
+       Modal: Info (Resolution, Captions, Fullscreen)
+       ========================================= -->
+  <div class="modal-backdrop" id="infoModal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-labelledby="infoModalTitle">
+      <div class="modal-header">
+        <h2 class="modal-title" id="infoModalTitle">About YT Deck Controls</h2>
+        <button type="button" class="btn btn-sm" data-close-modal="infoModal">Close</button>
+      </div>
+      <div class="modal-body" style="font-size:0.88rem; color:var(--text-secondary); gap:10px;">
+        <p><strong style="color:var(--text-primary);">Resolutions &amp; Subtitles:</strong> YouTube's IFrame Player API no longer allows external websites to force specific resolutions (144p, 240p, 360p, 480p, 720p, 1080p, etc.) programmatically. Use the native YouTube <strong>gear icon</strong> inside the player to pick resolution and caption tracks.</p>
+        <p><strong style="color:var(--text-primary);">Zero-Obstruction Fullscreen:</strong> Entering fullscreen uses the outer container so our custom UI stays inside fullscreen without showing any toolbars or skip popups. Move your cursor to the very bottom edge to slide up the timeline, A–B loop, skip buttons, and chapter markers.</p>
+        <p><strong style="color:var(--text-primary);">Origin Note:</strong> If you open this file directly via <code>file://</code>, some YouTube embeds block playback due to origin checks. Serve it over <code>http://localhost</code>, GitHub Pages, or a WebView wrapper for best compatibility.</p>
+      </div>
+      <div class="modal-footer">
+        <span class="muted">All settings &amp; markers are stored locally in your browser.</span>
+        <button type="button" class="btn btn-sm btn-primary" data-close-modal="infoModal">Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden file input for marker import -->
+  <input type="file" id="importMarkersFile" accept="application/json" style="display:none;" />
+
+  <!-- YouTube IFrame Player API -->
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script>
+    (() => {
+      "use strict";
+
+      /* =========================================
+         Storage Keys & Default Configuration
+         ========================================= */
+      const STORAGE_KEYS = {
+        intervals: "ytdeck_intervals_v1",
+        shortcuts: "ytdeck_shortcuts_v1",
+        markersByVideo: "ytdeck_markers_v1",
+        ccPref: "ytdeck_cc_pref_v1",
+        lastVideo: "ytdeck_last_video_v1"
+      };
+
+      const DEFAULT_INTERVALS = [
+        { id: "i_m10", label: "-10s", seconds: -10 },
+        { id: "i_m2", label: "-2s", seconds: -2 },
+        { id: "i_m1", label: "-1s", seconds: -1 },
+        { id: "i_p1", label: "+1s", seconds: 1 },
+        { id: "i_p2", label: "+2s", seconds: 2 },
+        { id: "i_p5", label: "+5s", seconds: 5 },
+        { id: "i_p10", label: "+10s", seconds: 10 }
+      ];
+
+      const DEFAULT_SHORTCUTS = {
+        playPause: { label: "Play / Pause", keys: [" ", "k"] },
+        seekBack5: { label: "Seek Back 5s", keys: ["ArrowLeft"] },
+        seekFwd5: { label: "Seek Forward 5s", keys: ["ArrowRight"] },
+        seekBack10: { label: "Seek Back 10s", keys: ["j"] },
+        seekFwd10: { label: "Seek Forward 10s", keys: ["l"] },
+        volUp: { label: "Volume +5%", keys: ["ArrowUp"] },
+        volDown: { label: "Volume -5%", keys: ["ArrowDown"] },
+        mute: { label: "Mute / Unmute", keys: ["m"] },
+        fullscreen: { label: "Toggle Fullscreen", keys: ["f"] },
+        captions: { label: "Toggle Captions Pref", keys: ["c"] },
+        setA: { label: "Set Loop Point A", keys: ["a"] },
+        setB: { label: "Set Loop Point B", keys: ["b"] },
+        toggleLoop: { label: "Toggle A–B Loop", keys: ["r"] }
+      };
+
+      /* =========================================
+         App State
+         ========================================= */
+      let player = null;
+      let isPlayerReady = false;
+      let pollTimer = null;
+      let currentVideoId = loadJSON(STORAGE_KEYS.lastVideo, "dQw4w9WgXcQ");
+      let ccEnabled = loadJSON(STORAGE_KEYS.ccPref, true);
+      let intervals = loadJSON(STORAGE_KEYS.intervals, DEFAULT_INTERVALS);
+      let shortcuts = loadJSON(STORAGE_KEYS.shortcuts, DEFAULT_SHORTCUTS);
+      let markersByVideo = loadJSON(STORAGE_KEYS.markersByVideo, {});
+
+      let loopA = null;
+      let loopB = null;
+      let loopActive = false;
+
+      let rebindingAction = null;
+      let hidePanelTimeout = null;
+
+      /* =========================================
+         DOM References
+         ========================================= */
+      const $ = (id) => document.getElementById(id);
+      const urlForm = $("urlForm");
+      const urlInput = $("urlInput");
+      const ccToggleBtn = $("ccToggleBtn");
+      const ccStatus = $("ccStatus");
+      const statusBanner = $("statusBanner");
+      const statusText = $("statusText");
+      const dismissBannerBtn = $("dismissBannerBtn");
+
+      const playerContainer = $("playerContainer");
+      const fsHoverZone = $("fsHoverZone");
+      const fsPanel = $("fsPanel");
+
+      const playPauseBtn = $("playPauseBtn");
+      const fsPlayBtn = $("fsPlayBtn");
+      const muteBtn = $("muteBtn");
+      const fullscreenBtn = $("fullscreenBtn");
+      const fsExitBtn = $("fsExitBtn");
+      const timeReadout = $("timeReadout");
+      const fsTimeReadout = $("fsTimeReadout");
+
+      const mainTimeline = $("mainTimeline");
+      const fsTimeline = $("fsTimeline");
+      const mainProgress = $("mainProgress");
+      const fsProgress = $("fsProgress");
+      const mainAbRange = $("mainAbRange");
+      const fsAbRange = $("fsAbRange");
+      const mainMarkersLayer = $("mainMarkersLayer");
+      const fsMarkersLayer = $("fsMarkersLayer");
+
+      const mainSkipButtons = $("mainSkipButtons");
+      const fsSkipButtons = $("fsSkipButtons");
+      const intervalCountPill = $("intervalCountPill");
+
+      const setABtn = $("setABtn");
+      const setBBtn = $("setBBtn");
+      const fsSetABtn = $("fsSetABtn");
+      const fsSetBBtn = $("fsSetBBtn");
+      const inputA = $("inputA");
+      const inputB = $("inputB");
+      const toggleLoopBtn = $("toggleLoopBtn");
+      const fsToggleLoopBtn = $("fsToggleLoopBtn");
+      const clearAbBtn = $("clearAbBtn");
+      const loopStatusPill = $("loopStatusPill");
+      const abSummary = $("abSummary");
+      const abFeedback = $("abFeedback");
+
+      const markerForm = $("markerForm");
+      const markerNameInput = $("markerNameInput");
+      const markerList = $("markerList");
+      const fsChaptersRow = $("fsChaptersRow");
+      const markerCountPill = $("markerCountPill");
+      const exportMarkersBtn = $("exportMarkersBtn");
+      const importMarkersBtn = $("importMarkersBtn");
+      const importMarkersFile = $("importMarkersFile");
+      const clearMarkersBtn = $("clearMarkersBtn");
+
+      const shortcutsBtn = $("shortcutsBtn");
+      const shortcutsList = $("shortcutsList");
+      const shortcutConflictMsg = $("shortcutConflictMsg");
+      const resetShortcutsBtn = $("resetShortcutsBtn");
+
+      const editIntervalsBtn = $("editIntervalsBtn");
+      const addIntervalForm = $("addIntervalForm");
+      const newIntervalLabel = $("newIntervalLabel");
+      const newIntervalSec = $("newIntervalSec");
+      const intervalsEditorList = $("intervalsEditorList");
+      const resetIntervalsBtn = $("resetIntervalsBtn");
+
+      const infoBtn = $("infoBtn");
+
+      /* =========================================
+         Utilities
+         ========================================= */
+      function loadJSON(key, fallback) {
+        try {
+          const raw = localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : structuredClone(fallback);
+        } catch {
+          return structuredClone(fallback);
+        }
+      }
+
+      function saveJSON(key, value) {
+        try {
+          localStorage.setItem(key, JSON.stringify(value));
+        } catch (err) {
+          console.warn("Storage write failed:", err);
+        }
+      }
+
+      function showNotice(message, type = "info") {
+        statusText.textContent = message;
+        statusBanner.className = `notice show ${type}`;
+      }
+
+      function hideNotice() {
+        statusBanner.className = "notice";
+      }
+
+      function formatTime(sec) {
+        if (!Number.isFinite(sec) || sec < 0) return "0:00";
+        const s = Math.floor(sec);
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const r = s % 60;
+        if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+        return `${m}:${String(r).padStart(2, "0")}`;
+      }
+
+      function parseTime(str) {
+        if (!str || typeof str !== "string") return null;
+        const clean = str.trim();
+        if (!clean) return null;
+        if (/^\d+(\.\d+)?$/.test(clean)) return parseFloat(clean);
+        const parts = clean.split(":").map((p) => Number(p));
+        if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+        if (parts.length === 2) return parts[0] * 60 + parts[1];
+        if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+        return null;
+      }
+
+      function extractVideoId(input) {
+        const trimmed = (input || "").trim();
+        if (!trimmed) return null;
+        if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+        try {
+          const u = new URL(trimmed.startsWith("http") ? trimmed : `https://${trimmed}`);
+          if (u.hostname.includes("youtu.be")) {
+            const seg = u.pathname.split("/").filter(Boolean)[0];
+            return seg && seg.length === 11 ? seg : null;
+          }
+          if (u.searchParams.has("v")) {
+            const v = u.searchParams.get("v");
+            return v && v.length === 11 ? v : null;
+          }
+          const m = u.pathname.match(/\/(shorts|embed|live)\/([a-zA-Z0-9_-]{11})/);
+          if (m) return m[2];
+        } catch {
+          return null;
+        }
+        return null;
+      }
+
+      function formatKeyName(key) {
+        if (key === " ") return "Space";
+        if (key === "ArrowLeft") return "← Left";
+        if (key === "ArrowRight") return "→ Right";
+        if (key === "ArrowUp") return "↑ Up";
+        if (key === "ArrowDown") return "↓ Down";
+        return key.length === 1 ? key.toUpperCase() : key;
+      }
+
+      function releaseFocus(el) {
+        if (el && typeof el.blur === "function") el.blur();
+      }
+
+      /* =========================================
+         YouTube IFrame API Integration
+         ========================================= */
+      function initPlayer(videoId) {
+        const playerVars = {
+          rel: 0,
+          modestbranding: 1,
+          playsinline: 1,
+          controls: 1,
+          fs: 0, // Use our outer container Fullscreen API instead
+          cc_load_policy: ccEnabled ? 1 : 0,
+          iv_load_policy: 3
+        };
+        if (window.location.protocol.startsWith("http")) {
+          playerVars.origin = window.location.origin;
+        }
+
+        player = new YT.Player("yt-player", {
+          videoId,
+          playerVars,
+          events: {
+            onReady: () => {
+              isPlayerReady = true;
+              startPolling();
+              updateAllUI();
+            },
+            onStateChange: () => {
+              updateTransportLabels();
+            },
+            onError: (e) => {
+              const code = e.data;
+              if (code === 100) showNotice("Video not found or private (Error 100).", "error");
+              else if (code === 101 || code === 150) {
+                showNotice("The video owner does not allow embedding in external players (Error " + code + ").", "error");
+              } else {
+                showNotice("Playback error occurred (Code " + code + ").", "error");
+              }
+            }
+          }
+        });
+      }
+
+      window.onYouTubeIframeAPIReady = () => {
+        initPlayer(currentVideoId);
+      };
+
+      function startPolling() {
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(() => {
+          if (!isPlayerReady || !player || typeof player.getCurrentTime !== "function") return;
+          const cur = player.getCurrentTime() || 0;
+          const dur = player.getDuration() || 0;
+
+          // Smooth A-B Loop enforcement
+          if (loopActive && loopA !== null && loopB !== null && loopB > loopA) {
+            if (cur >= loopB) {
+              player.seekTo(loopA, true);
+            }
+          }
+
+          updateTimelineProgress(cur, dur);
+        }, 120);
+      }
+
+      function updateTimelineProgress(cur, dur) {
+        const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
+        mainProgress.style.width = `${pct}%`;
+        fsProgress.style.width = `${pct}%`;
+        const text = `${formatTime(cur)} / ${formatTime(dur)}`;
+        timeReadout.textContent = text;
+        fsTimeReadout.textContent = text;
+        updateAbRangeBars(dur);
+      }
+
+      function updateTransportLabels() {
+        if (!isPlayerReady || !player) return;
+        const playing = player.getPlayerState() === YT.PlayerState.PLAYING;
+        playPauseBtn.textContent = playing ? "Pause" : "Play";
+        fsPlayBtn.textContent = playing ? "Pause" : "Play";
+        muteBtn.textContent = player.isMuted() ? "Unmute" : "Mute";
+      }
+
+      function togglePlayPause() {
+        if (!isPlayerReady || !player) return;
+        const state = player.getPlayerState();
+        if (state === YT.PlayerState.PLAYING) player.pauseVideo();
+        else player.playVideo();
+      }
+
+      function seekBy(seconds) {
+        if (!isPlayerReady || !player) return;
+        const dur = player.getDuration() || 0;
+        const target = Math.max(0, Math.min(dur > 0 ? dur : Infinity, player.getCurrentTime() + seconds));
+        player.seekTo(target, true);
+      }
+
+      function changeVolume(delta) {
+        if (!isPlayerReady || !player) return;
+        const next = Math.max(0, Math.min(100, player.getVolume() + delta));
+        player.setVolume(next);
+        if (next > 0 && player.isMuted()) player.unMute();
+        updateTransportLabels();
+      }
+
+      function toggleMute() {
+        if (!isPlayerReady || !player) return;
+        if (player.isMuted()) player.unMute();
+        else player.mute();
+        updateTransportLabels();
+      }
+
+      function toggleFullscreen() {
+        const isFs = document.fullscreenElement || document.webkitFullscreenElement;
+        if (!isFs) {
+          if (playerContainer.requestFullscreen) playerContainer.requestFullscreen();
+          else if (playerContainer.webkitRequestFullscreen) playerContainer.webkitRequestFullscreen();
+        } else {
+          if (document.exitFullscreen) document.exitFullscreen();
+          else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+        }
+      }
+
+      function toggleCaptionsPref() {
+        ccEnabled = !ccEnabled;
+        saveJSON(STORAGE_KEYS.ccPref, ccEnabled);
+        ccStatus.textContent = ccEnabled ? "ON" : "OFF";
+        if (isPlayerReady && player) {
+          const t = player.getCurrentTime() || 0;
+          player.setOption("captions", "track", ccEnabled ? { languageCode: "en" } : {});
+          if (typeof player.loadVideoById === "function") {
+            player.loadVideoById({ videoId: currentVideoId, startSeconds: t });
+          }
+        }
+        showNotice(`Captions preference set to ${ccEnabled ? "ON" : "OFF"}. Use the native YouTube gear icon to switch specific caption languages.`, "info");
+      }
+
+      /* =========================================
+         A-B Section Looping Logic
+         ========================================= */
+      function setPointA(val = null) {
+        const t = val !== null ? val : (isPlayerReady && player ? player.getCurrentTime() : 0);
+        loopA = Math.max(0, Number(t.toFixed(1)));
+        inputA.value = formatTime(loopA);
+        abFeedback.textContent = "";
+        updateAbUI();
+      }
+
+      function setPointB(val = null) {
+        const t = val !== null ? val : (isPlayerReady && player ? player.getCurrentTime() : 0);
+        loopB = Math.max(0, Number(t.toFixed(1)));
+        inputB.value = formatTime(loopB);
+        abFeedback.textContent = "";
+        updateAbUI();
+      }
+
+      function toggleAbLoop() {
+        if (!loopActive) {
+          if (loopA === null || loopB === null) {
+            abFeedback.textContent = "Please set both A and B timestamps first.";
+            return;
+          }
+          if (loopB <= loopA) {
+            abFeedback.textContent = "Invalid loop: B must be greater than A.";
+            return;
+          }
+          loopActive = true;
+          abFeedback.textContent = "";
+          if (isPlayerReady && player) {
+            const cur = player.getCurrentTime();
+            if (cur < loopA || cur >= loopB) player.seekTo(loopA, true);
+          }
+        } else {
+          loopActive = false;
+        }
+        updateAbUI();
+      }
+
+      function clearAbLoop() {
+        loopA = null;
+        loopB = null;
+        loopActive = false;
+        inputA.value = "";
+        inputB.value = "";
+        abFeedback.textContent = "";
+        updateAbUI();
+      }
+
+      function updateAbUI() {
+        loopStatusPill.textContent = loopActive ? "ACTIVE" : "OFF";
+        loopStatusPill.classList.toggle("active", loopActive);
+        toggleLoopBtn.textContent = loopActive ? "Disable A–B Loop" : "Enable A–B Loop";
+        toggleLoopBtn.classList.toggle("active", loopActive);
+        fsToggleLoopBtn.textContent = loopActive ? "Loop: ON" : "Loop: OFF";
+        fsToggleLoopBtn.classList.toggle("active", loopActive);
+
+        if (loopA !== null && loopB !== null) {
+          abSummary.textContent = `Range: ${formatTime(loopA)} → ${formatTime(loopB)} (${(loopB - loopA).toFixed(1)}s)`;
+        } else if (loopA !== null) {
+          abSummary.textContent = `A set at ${formatTime(loopA)}. Set B to complete range.`;
+        } else if (loopB !== null) {
+          abSummary.textContent = `B set at ${formatTime(loopB)}. Set A to complete range.`;
+        } else {
+          abSummary.textContent = "Set A and B points to loop a section continuously.";
+        }
+
+        const dur = isPlayerReady && player ? player.getDuration() : 0;
+        updateAbRangeBars(dur);
+      }
+
+      function updateAbRangeBars(dur) {
+        const show = dur > 0 && loopA !== null && loopB !== null && loopB > loopA;
+        [mainAbRange, fsAbRange].forEach((el) => {
+          if (!show) {
+            el.style.display = "none";
+          } else {
+            el.style.display = "block";
+            const leftPct = Math.max(0, (loopA / dur) * 100);
+            const widthPct = Math.min(100 - leftPct, ((loopB - loopA) / dur) * 100);
+            el.style.left = `${leftPct}%`;
+            el.style.width = `${widthPct}%`;
+          }
+        });
+      }
+
+      /* =========================================
+         Custom Skip Intervals Rendering & Editor
+         ========================================= */
+      function renderSkipButtons() {
+        mainSkipButtons.innerHTML = "";
+        fsSkipButtons.innerHTML = "";
+        intervalCountPill.textContent = `${intervals.length} button${intervals.length === 1 ? "" : "s"}`;
+
+        intervals.forEach((item) => {
+          const btnMain = document.createElement("button");
+          btnMain.type = "button";
+          btnMain.className = "btn btn-sm skip-chip";
+          btnMain.textContent = item.label;
+          btnMain.title = `Seek ${item.seconds > 0 ? "+" : ""}${item.seconds}s`;
+          btnMain.onclick = () => {
+            seekBy(Number(item.seconds));
+            releaseFocus(btnMain);
+          };
+          mainSkipButtons.appendChild(btnMain);
+
+          const btnFs = btnMain.cloneNode(true);
+          btnFs.onclick = () => {
+            seekBy(Number(item.seconds));
+            releaseFocus(btnFs);
+          };
+          fsSkipButtons.appendChild(btnFs);
+        });
+      }
+
+      function renderIntervalsEditor() {
+        intervalsEditorList.innerHTML = "";
+        intervals.forEach((item, idx) => {
+          const row = document.createElement("div");
+          row.className = "list-row";
+          row.innerHTML = `
+            <div style="display:flex; gap:8px; align-items:center; flex:1; flex-wrap:wrap;">
+              <input class="input" style="max-width:120px; padding:6px 8px;" value="${item.label}" data-field="label" />
+              <input class="input" style="max-width:100px; padding:6px 8px;" type="number" step="0.5" value="${item.seconds}" data-field="seconds" />
+              <span class="muted">sec</span>
+            </div>
+            <button type="button" class="btn btn-sm btn-danger">Delete</button>
+          `;
+          const labelInput = row.querySelector('[data-field="label"]');
+          const secInput = row.querySelector('[data-field="seconds"]');
+          const delBtn = row.querySelector("button");
+
+          labelInput.onchange = () => {
+            intervals[idx].label = labelInput.value.trim() || item.label;
+            saveJSON(STORAGE_KEYS.intervals, intervals);
+            renderSkipButtons();
+          };
+          secInput.onchange = () => {
+            const n = parseFloat(secInput.value);
+            if (Number.isFinite(n)) {
+              intervals[idx].seconds = n;
+              saveJSON(STORAGE_KEYS.intervals, intervals);
+              renderSkipButtons();
+            }
+          };
+          delBtn.onclick = () => {
+            intervals.splice(idx, 1);
+            saveJSON(STORAGE_KEYS.intervals, intervals);
+            renderSkipButtons();
+            renderIntervalsEditor();
+            renderShortcutsList();
+          };
+          intervalsEditorList.appendChild(row);
+        });
+      }
+
+      /* =========================================
+         Chapter / Section Markers (Per Video)
+         ========================================= */
+      function getCurrentMarkers() {
+        return (markersByVideo[currentVideoId] || []).slice().sort((a, b) => a.time - b.time);
+      }
+
+      function saveCurrentMarkers(list) {
+        markersByVideo[currentVideoId] = list.sort((a, b) => a.time - b.time);
+        saveJSON(STORAGE_KEYS.markersByVideo, markersByVideo);
+        renderMarkers();
+      }
+
+      function renderMarkers() {
+        const list = getCurrentMarkers();
+        markerCountPill.textContent = list.length;
+        markerList.innerHTML = "";
+        fsChaptersRow.innerHTML = "";
+
+        if (list.length === 0) {
+          markerList.innerHTML = `<div class="muted" style="padding:6px 2px;">No markers yet for this video.</div>`;
+        } else {
+          list.forEach((m, idx) => {
+            // Main list item
+            const item = document.createElement("div");
+            item.className = "marker-item";
+            item.innerHTML = `
+              <button type="button" class="marker-jump">
+                <span class="marker-time">${formatTime(m.time)}</span>
+                <span class="marker-name"></span>
+              </button>
+              <button type="button" class="btn btn-sm btn-danger" title="Delete marker">×</button>
+            `;
+            item.querySelector(".marker-name").textContent = m.name;
+            item.querySelector(".marker-jump").onclick = () => {
+              if (isPlayerReady && player) player.seekTo(m.time, true);
+            };
+            item.querySelector(".btn-danger").onclick = () => {
+              const updated = getCurrentMarkers();
+              updated.splice(idx, 1);
+              saveCurrentMarkers(updated);
+            };
+            markerList.appendChild(item);
+
+            // Fullscreen quick jump chip
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "btn btn-sm";
+            chip.textContent = `${formatTime(m.time)} ${m.name}`;
+            chip.onclick = () => {
+              if (isPlayerReady && player) player.seekTo(m.time, true);
+              releaseFocus(chip);
+            };
+            fsChaptersRow.appendChild(chip);
+          });
+        }
+
+        // Timeline pins
+        const dur = isPlayerReady && player ? player.getDuration() : 0;
+        [mainMarkersLayer, fsMarkersLayer].forEach((layer) => {
+          layer.innerHTML = "";
+          if (dur <= 0) return;
+          list.forEach((m) => {
+            const pct = Math.max(0, Math.min(100, (m.time / dur) * 100));
+            const pin = document.createElement("div");
+            pin.className = "timeline-marker";
+            pin.style.left = `${pct}%`;
+            pin.innerHTML = `<span class="timeline-marker-tooltip">${formatTime(m.time)} · ${m.name}</span>`;
+            pin.onclick = (e) => {
+              e.stopPropagation();
+              if (isPlayerReady && player) player.seekTo(m.time, true);
+            };
+            layer.appendChild(pin);
+          });
+        });
+      }
+
+      /* =========================================
+         Editable Keyboard Shortcuts
+         ========================================= */
+      function getAllShortcutEntries() {
+        const entries = Object.entries(shortcuts).map(([id, def]) => ({
+          id,
+          label: def.label,
+          keys: def.keys || [],
+          type: "core"
+        }));
+        intervals.forEach((itv) => {
+          entries.push({
+            id: `skip:${itv.id}`,
+            label: `Skip ${itv.label} (${itv.seconds}s)`,
+            keys: itv.key ? [itv.key] : [],
+            type: "interval",
+            intervalId: itv.id
+          });
+        });
+        return entries;
+      }
+
+      function renderShortcutsList() {
+        shortcutsList.innerHTML = "";
+        getAllShortcutEntries().forEach((entry) => {
+          const row = document.createElement("div");
+          row.className = "list-row";
+          const isListening = rebindingAction === entry.id;
+          const keyLabel = isListening
+            ? "Press key..."
+            : entry.keys.length
+              ? entry.keys.map(formatKeyName).join(" / ")
+              : "Unbound";
+
+          row.innerHTML = `
+            <span style="font-size:0.86rem;">${entry.label}</span>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <span class="key-badge ${isListening ? "listening" : ""}">${keyLabel}</span>
+              <button type="button" class="btn btn-sm">${isListening ? "Cancel" : "Rebind"}</button>
+            </div>
+          `;
+          row.querySelector("button").onclick = () => {
+            shortcutConflictMsg.textContent = "";
+            rebindingAction = isListening ? null : entry.id;
+            renderShortcutsList();
+          };
+          shortcutsList.appendChild(row);
+        });
+      }
+
+      function assignShortcutKey(actionId, key) {
+        const normKey = key.length === 1 ? key.toLowerCase() : key;
+        const conflict = getAllShortcutEntries().find(
+          (e) => e.id !== actionId && e.keys.some((k) => (k.length === 1 ? k.toLowerCase() : k) === normKey)
+        );
+        if (conflict) {
+          shortcutConflictMsg.textContent = `Key "${formatKeyName(key)}" is already bound to "${conflict.label}".`;
+        } else {
+          shortcutConflictMsg.textContent = "";
+        }
+
+        if (actionId.startsWith("skip:")) {
+          const intervalId = actionId.slice(5);
+          const itv = intervals.find((i) => i.id === intervalId);
+          if (itv) {
+            itv.key = key;
+            saveJSON(STORAGE_KEYS.intervals, intervals);
+          }
+        } else if (shortcuts[actionId]) {
+          shortcuts[actionId].keys = [key];
+          saveJSON(STORAGE_KEYS.shortcuts, shortcuts);
+        }
+        rebindingAction = null;
+        renderShortcutsList();
+      }
+
+      function matchKey(eventKey, boundKeys) {
+        const ek = eventKey.length === 1 ? eventKey.toLowerCase() : eventKey;
+        return (boundKeys || []).some((k) => (k.length === 1 ? k.toLowerCase() : k) === ek);
+      }
+
+      function handleGlobalKeydown(e) {
+        // Rebinding capture mode
+        if (rebindingAction) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.key === "Escape") {
+            rebindingAction = null;
+            shortcutConflictMsg.textContent = "";
+            renderShortcutsList();
+            return;
+          }
+          assignShortcutKey(rebindingAction, e.key);
+          return;
+        }
+
+        // Ignore inside inputs/textareas
+        const tag = (e.target && e.target.tagName) || "";
+        if (tag === "INPUT" || tag === "TEXTAREA" || e.target.isContentEditable) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+        // Core bindings
+        if (matchKey(e.key, shortcuts.playPause.keys)) {
+          e.preventDefault();
+          togglePlayPause();
+        } else if (matchKey(e.key, shortcuts.seekBack5.keys)) {
+          e.preventDefault();
+          seekBy(-5);
+        } else if (matchKey(e.key, shortcuts.seekFwd5.keys)) {
+          e.preventDefault();
+          seekBy(5);
+        } else if (matchKey(e.key, shortcuts.seekBack10.keys)) {
+          e.preventDefault();
+          seekBy(-10);
+        } else if (matchKey(e.key, shortcuts.seekFwd10.keys)) {
+          e.preventDefault();
+          seekBy(10);
+        } else if (matchKey(e.key, shortcuts.volUp.keys)) {
+          e.preventDefault();
+          changeVolume(5);
+        } else if (matchKey(e.key, shortcuts.volDown.keys)) {
+          e.preventDefault();
+          changeVolume(-5);
+        } else if (matchKey(e.key, shortcuts.mute.keys)) {
+          e.preventDefault();
+          toggleMute();
+        } else if (matchKey(e.key, shortcuts.fullscreen.keys)) {
+          e.preventDefault();
+          toggleFullscreen();
+        } else if (matchKey(e.key, shortcuts.captions.keys)) {
+          e.preventDefault();
+          toggleCaptionsPref();
+        } else if (matchKey(e.key, shortcuts.setA.keys)) {
+          e.preventDefault();
+          setPointA();
+        } else if (matchKey(e.key, shortcuts.setB.keys)) {
+          e.preventDefault();
+          setPointB();
+        } else if (matchKey(e.key, shortcuts.toggleLoop.keys)) {
+          e.preventDefault();
+          toggleAbLoop();
+        } else {
+          // Check custom interval bindings
+          const hit = intervals.find((itv) => itv.key && matchKey(e.key, [itv.key]));
+          if (hit) {
+            e.preventDefault();
+            seekBy(Number(hit.seconds));
+          }
+        }
+      }
+
+      /* =========================================
+         Fullscreen Bottom-Edge Hover Reveal
+         ========================================= */
+      function showFsPanel() {
+        clearTimeout(hidePanelTimeout);
+        fsPanel.classList.add("visible");
+      }
+
+      function scheduleHideFsPanel() {
+        clearTimeout(hidePanelTimeout);
+        hidePanelTimeout = setTimeout(() => {
+          fsPanel.classList.remove("visible");
+        }, 280);
+      }
+
+      fsHoverZone.addEventListener("mouseenter", showFsPanel);
+      fsPanel.addEventListener("mouseenter", showFsPanel);
+      fsPanel.addEventListener("mouseleave", scheduleHideFsPanel);
+
+      /* =========================================
+         Event Wiring
+         ========================================= */
+      urlForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const vid = extractVideoId(urlInput.value);
+        if (!vid) {
+          showNotice("Could not extract a valid YouTube video ID from that link.", "error");
+          return;
+        }
+        currentVideoId = vid;
+        saveJSON(STORAGE_KEYS.lastVideo, currentVideoId);
+        clearAbLoop();
+        renderMarkers();
+        if (isPlayerReady && player) {
+          player.loadVideoById(vid);
+        } else {
+          initPlayer(vid);
+        }
+        hideNotice();
+        releaseFocus(urlInput);
+      });
+
+      ccToggleBtn.addEventListener("click", () => {
+        toggleCaptionsPref();
+        releaseFocus(ccToggleBtn);
+      });
+      dismissBannerBtn.addEventListener("click", hideNotice);
+
+      playPauseBtn.addEventListener("click", () => { togglePlayPause(); releaseFocus(playPauseBtn); });
+      fsPlayBtn.addEventListener("click", () => { togglePlayPause(); releaseFocus(fsPlayBtn); });
+      muteBtn.addEventListener("click", () => { toggleMute(); releaseFocus(muteBtn); });
+      fullscreenBtn.addEventListener("click", () => { toggleFullscreen(); releaseFocus(fullscreenBtn); });
+      fsExitBtn.addEventListener("click", () => { toggleFullscreen(); releaseFocus(fsExitBtn); });
+
+      function bindTimelineSeek(el) {
+        el.addEventListener("click", (e) => {
+          if (!isPlayerReady || !player) return;
+          const rect = el.getBoundingClientRect();
+          const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+          const dur = player.getDuration() || 0;
+          if (dur > 0) player.seekTo(dur * ratio, true);
+        });
+      }
+      bindTimelineSeek(mainTimeline);
+      bindTimelineSeek(fsTimeline);
+
+      setABtn.addEventListener("click", () => { setPointA(); releaseFocus(setABtn); });
+      fsSetABtn.addEventListener("click", () => { setPointA(); releaseFocus(fsSetABtn); });
+      setBBtn.addEventListener("click", () => { setPointB(); releaseFocus(setBBtn); });
+      fsSetBBtn.addEventListener("click", () => { setPointB(); releaseFocus(fsSetBBtn); });
+      toggleLoopBtn.addEventListener("click", () => { toggleAbLoop(); releaseFocus(toggleLoopBtn); });
+      fsToggleLoopBtn.addEventListener("click", () => { toggleAbLoop(); releaseFocus(fsToggleLoopBtn); });
+      clearAbBtn.addEventListener("click", () => { clearAbLoop(); releaseFocus(clearAbBtn); });
+
+      inputA.addEventListener("change", () => {
+        const parsed = parseTime(inputA.value);
+        if (parsed !== null) setPointA(parsed);
+        else abFeedback.textContent = "Invalid A timestamp (use seconds or mm:ss).";
+      });
+      inputB.addEventListener("change", () => {
+        const parsed = parseTime(inputB.value);
+        if (parsed !== null) setPointB(parsed);
+        else abFeedback.textContent = "Invalid B timestamp (use seconds or mm:ss).";
+      });
+
+      markerForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const name = markerNameInput.value.trim() || `Marker ${getCurrentMarkers().length + 1}`;
+        const t = isPlayerReady && player ? player.getCurrentTime() : 0;
+        const list = getCurrentMarkers();
+        list.push({ name, time: Number(t.toFixed(1)) });
+        saveCurrentMarkers(list);
+        markerNameInput.value = "";
+        releaseFocus(markerNameInput);
+      });
+
+      exportMarkersBtn.addEventListener("click", () => {
+        const blob = new Blob([JSON.stringify(getCurrentMarkers(), null, 2)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `ytdeck-markers-${currentVideoId}.json`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+      });
+
+      importMarkersBtn.addEventListener("click", () => importMarkersFile.click());
+      importMarkersFile.addEventListener("change", (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result));
+            if (Array.isArray(parsed)) {
+              const cleaned = parsed
+                .filter((x) => x && Number.isFinite(Number(x.time)))
+                .map((x) => ({ name: String(x.name || "Marker"), time: Number(x.time) }));
+              saveCurrentMarkers(cleaned);
+              showNotice(`Imported ${cleaned.length} markers.`, "info");
+            }
+          } catch {
+            showNotice("Invalid marker JSON file.", "error");
+          }
+        };
+        reader.readAsText(file);
+        importMarkersFile.value = "";
+      });
+
+      clearMarkersBtn.addEventListener("click", () => {
+        saveCurrentMarkers([]);
+      });
+
+      // Modals
+      function openModal(id) {
+        $(id).classList.add("open");
+        $(id).setAttribute("aria-hidden", "false");
+      }
+      function closeModal(id) {
+        $(id).classList.remove("open");
+        $(id).setAttribute("aria-hidden", "true");
+        if (id === "shortcutsModal") rebindingAction = null;
+      }
+
+      document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+        btn.addEventListener("click", () => closeModal(btn.getAttribute("data-close-modal")));
+      });
+      document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+        backdrop.addEventListener("click", (e) => {
+          if (e.target === backdrop) closeModal(backdrop.id);
+        });
+      });
+
+      shortcutsBtn.addEventListener("click", () => {
+        renderShortcutsList();
+        openModal("shortcutsModal");
+      });
+      resetShortcutsBtn.addEventListener("click", () => {
+        shortcuts = structuredClone(DEFAULT_SHORTCUTS);
+        intervals.forEach((i) => delete i.key);
+        saveJSON(STORAGE_KEYS.shortcuts, shortcuts);
+        saveJSON(STORAGE_KEYS.intervals, intervals);
+        shortcutConflictMsg.textContent = "";
+        renderShortcutsList();
+      });
+
+      editIntervalsBtn.addEventListener("click", () => {
+        renderIntervalsEditor();
+        openModal("intervalsModal");
+      });
+      addIntervalForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const label = newIntervalLabel.value.trim();
+        const sec = parseFloat(newIntervalSec.value);
+        if (!label || !Number.isFinite(sec) || sec === 0) return;
+        intervals.push({ id: `i_${Date.now()}`, label, seconds: sec });
+        saveJSON(STORAGE_KEYS.intervals, intervals);
+        newIntervalLabel.value = "";
+        newIntervalSec.value = "";
+        renderSkipButtons();
+        renderIntervalsEditor();
+      });
+      resetIntervalsBtn.addEventListener("click", () => {
+        intervals = structuredClone(DEFAULT_INTERVALS);
+        saveJSON(STORAGE_KEYS.intervals, intervals);
+        renderSkipButtons();
+        renderIntervalsEditor();
+      });
+
+      infoBtn.addEventListener("click", () => openModal("infoModal"));
+      window.addEventListener("keydown", handleGlobalKeydown);
+
+      /* =========================================
+         Initial Boot
+         ========================================= */
+      function updateAllUI() {
+        ccStatus.textContent = ccEnabled ? "ON" : "OFF";
+        renderSkipButtons();
+        renderMarkers();
+        updateAbUI();
+        updateTransportLabels();
+      }
+
+      if (window.location.protocol === "file:") {
+        showNotice("Tip: Opened over file:// — some YouTube embeds block playback due to origin checks. Serve via http://localhost or GitHub Pages for best results.", "warn");
+      }
+
+      updateAllUI();
+    })();
+  </script>
+</body>
+</html>
