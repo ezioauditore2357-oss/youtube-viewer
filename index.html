@@ -351,6 +351,9 @@
         <button type="button" id="ccToggleBtn" class="ytd-btn" title="Toggle captions preference">
           CC: <span id="ccStatus" class="font-mono text-cyan-300">ON</span>
         </button>
+        <button type="button" id="ogControlsToggleBtn" class="ytd-btn" title="Show native YouTube controls & scrubber when NOT in fullscreen">
+          OG Controls: <span id="ogControlsStatus" class="font-mono">OFF</span>
+        </button>
         <button type="button" id="shieldToggleBtn" class="ytd-btn ytd-btn-green active" title="When ON, clicks/hovers won't trigger YouTube's internal overlays">
           Shield: <span id="shieldStatus" class="font-mono">ON</span>
         </button>
@@ -571,6 +574,7 @@
         ccPref: "ytdeck_cc_pref_v2",
         cropChrome: "ytdeck_crop_chrome_v2",
         shieldOn: "ytdeck_shield_on_v2",
+        ogControlsWindowed: "ytdeck_og_controls_windowed_v2",
         lastVideo: "ytdeck_last_video_v2"
       };
 
@@ -607,6 +611,7 @@
       let ccEnabled = loadJSON(STORAGE_KEYS.ccPref, true);
       let cropChrome = loadJSON(STORAGE_KEYS.cropChrome, false);
       let shieldOn = loadJSON(STORAGE_KEYS.shieldOn, true);
+      let ogControlsWindowed = loadJSON(STORAGE_KEYS.ogControlsWindowed, false);
       let intervals = loadJSON(STORAGE_KEYS.intervals, DEFAULT_INTERVALS);
       let shortcuts = loadJSON(STORAGE_KEYS.shortcuts, DEFAULT_SHORTCUTS);
       let markersByVideo = loadJSON(STORAGE_KEYS.markersByVideo, {});
@@ -717,19 +722,35 @@
       /* =========================================
          YouTube IFrame Player Setup
          ========================================= */
-      function initPlayer(videoId) {
+      function isFullscreenActive() {
+        return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      }
+
+      function initPlayer(videoId, startSeconds = 0, autoPlay = false) {
+        const useNativeControls = !isFullscreenActive() && ogControlsWindowed;
         const playerVars = {
-          controls: 0,
+          controls: useNativeControls ? 1 : 0,
           rel: 0,
           playsinline: 1,
           fs: 0,
-          disablekb: 1,
+          disablekb: useNativeControls ? 0 : 1,
           iv_load_policy: 3,
           modestbranding: 1,
           cc_load_policy: ccEnabled ? 1 : 0
         };
+        if (startSeconds > 0) {
+          playerVars.start = Math.floor(startSeconds);
+        }
         if (window.location.protocol.startsWith("http")) {
           playerVars.origin = window.location.origin;
+        }
+
+        if (player && typeof player.destroy === "function") {
+          isPlayerReady = false;
+          if (pollTimer) clearInterval(pollTimer);
+          player.destroy();
+          const stage = $("player-stage");
+          stage.innerHTML = '<div id="yt-player"></div>';
         }
 
         player = new YT.Player("yt-player", {
@@ -741,6 +762,12 @@
               const iframe = event.target.getIframe();
               if (iframe) {
                 iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+              }
+              if (startSeconds > 0) {
+                event.target.seekTo(startSeconds, true);
+              }
+              if (autoPlay) {
+                event.target.playVideo();
               }
               startPolling();
               updateAllUI();
@@ -760,6 +787,20 @@
             }
           }
         });
+      }
+
+      function rebuildPlayerPreservingState() {
+        let curTime = 0;
+        let wasPlaying = false;
+        if (isPlayerReady && player) {
+          try {
+            curTime = player.getCurrentTime() || 0;
+            wasPlaying = player.getPlayerState() === YT.PlayerState.PLAYING;
+          } catch {
+            // ignore state read errors during rebuild
+          }
+        }
+        initPlayer(currentVideoId, curTime, wasPlaying);
       }
 
       window.onYouTubeIframeAPIReady = () => initPlayer(currentVideoId);
@@ -831,9 +872,18 @@
       }
 
       function applyShieldUI() {
-        clickShield.classList.toggle("passthrough", !shieldOn);
-        $("shieldStatus").textContent = shieldOn ? "ON" : "OFF";
-        $("shieldToggleBtn").classList.toggle("active", shieldOn);
+        const effectiveShield = isFullscreenActive()
+          ? shieldOn
+          : (ogControlsWindowed ? false : shieldOn);
+        clickShield.classList.toggle("passthrough", !effectiveShield);
+        $("shieldStatus").textContent = effectiveShield ? "ON" : "OFF";
+        $("shieldToggleBtn").classList.toggle("active", effectiveShield);
+      }
+
+      function applyOgControlsUI() {
+        $("ogControlsStatus").textContent = ogControlsWindowed ? "ON" : "OFF";
+        $("ogControlsToggleBtn").classList.toggle("ytd-btn-purple", ogControlsWindowed);
+        $("ogControlsToggleBtn").classList.toggle("active", ogControlsWindowed);
       }
 
       function applyCropUI() {
@@ -1241,6 +1291,19 @@
       });
 
       $("ccToggleBtn").addEventListener("click", () => { toggleCaptionsPref(); releaseFocus($("ccToggleBtn")); });
+      $("ogControlsToggleBtn").addEventListener("click", () => {
+        ogControlsWindowed = !ogControlsWindowed;
+        saveJSON(STORAGE_KEYS.ogControlsWindowed, ogControlsWindowed);
+        applyOgControlsUI();
+        applyShieldUI();
+        if (!isFullscreenActive()) {
+          rebuildPlayerPreservingState();
+          showNotice(`OG YouTube Controls (Windowed): ${ogControlsWindowed ? "ON — native controls active" : "OFF — minimalist deck mode"}.`);
+        } else {
+          showNotice(`Windowed OG Controls saved as ${ogControlsWindowed ? "ON" : "OFF"} (applies when exiting fullscreen).`);
+        }
+        releaseFocus($("ogControlsToggleBtn"));
+      });
       $("shieldToggleBtn").addEventListener("click", () => {
         shieldOn = !shieldOn;
         saveJSON(STORAGE_KEYS.shieldOn, shieldOn);
@@ -1383,18 +1446,18 @@
               saveJSON(STORAGE_KEYS.markersByVideo, markersByVideo);
             }
             updateAllUI();
-            closeModal("backupModal");
-            showNotice("Backup imported successfully.");
-          } catch {
-            showNotice("Invalid backup JSON file.", true);
-          }
-        };
-        reader.readAsText(file);
-        $("importAllFile").value = "";
-      });
+      function onFullscreenChange() {
+        applyShieldUI();
+        if (ogControlsWindowed) {
+          rebuildPlayerPreservingState();
+        }
+      }
+      document.addEventListener("fullscreenchange", onFullscreenChange);
+      document.addEventListener("webkitfullscreenchange", onFullscreenChange);
 
       function updateAllUI() {
         $("ccStatus").textContent = ccEnabled ? "ON" : "OFF";
+        applyOgControlsUI();
         applyShieldUI();
         applyCropUI();
         renderSkipButtons();
